@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#5C3D2E">
+  <meta name="color-scheme" content="light">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Pixel Box">
+  <title>Pocket Pixel Box</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./css/fonts.css">
+  <link rel="stylesheet" href="./css/hub.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar">
+      <button type="button" id="home-btn" class="px-btn" data-quiet hidden>&lt; Home</button>
+      <p id="top-title" class="top-title">Pocket Pixel Box</p>
+      <button type="button" id="mute-btn" class="px-btn" data-quiet aria-pressed="false">Mute</button>
+    </header>
+    <main id="view-home"></main>
+    <main id="view-module" hidden>
+      <div id="module-root"></div>
+    </main>
+  </div>
+  <noscript>
+    <p class="noscript">Pocket Pixel Box needs JavaScript for its little gears.</p>
+  </noscript>
+  <script src="./js/palette.js"></script>
+  <script src="./js/storage.js"></script>
+  <script src="./js/draw.js"></script>
+  <script src="./js/audio.js"></script>
+  <script src="./js/hub.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+.sanctuary { padding: 8px 12px 24px; display: flex; flex-direction: column; gap: 8px; }
+.sanctuary .switcher { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stage {
+  background: var(--brown);
+  padding: 6px;
+  box-shadow: inset 0 0 0 4px var(--peach);
+}
+.stage canvas { width: 100%; height: auto; display: block; background: var(--cream); touch-action: none; }
+.sanctuary .status { margin: 0; font-size: 20px; min-height: 22px; }
+.sanctuary .drawer { display: flex; flex-direction: column; gap: 6px; }

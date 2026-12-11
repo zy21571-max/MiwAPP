@@ -1,0 +1,87 @@
+.gacha {
+  padding: 10px 12px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gacha .status {
+  margin: 0;
+  font-size: 20px;
+  min-height: 22px;
+}
+
+.gacha .search-row {
+  display: flex;
+  gap: 8px;
+}
+
+.gacha .search-row .px-btn { flex: 0 0 auto; }
+
+.gacha .btn-row {
+  display: flex;
+  gap: 8px;
+}
+
+.gacha .btn-row .px-btn { flex: 1; }
+
+.machine-wrap {
+  background: var(--brown);
+  padding: 6px;
+  box-shadow: inset 0 0 0 4px var(--peach);
+}
+
+.machine-wrap canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: var(--cream);
+}
+
+.result-card {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+  background: var(--peach);
+  box-shadow: 0 0 0 3px var(--brown);
+  padding: 8px;
+}
+
+.dish {
+  width: 72px;
+  height: 72px;
+  background: var(--cream);
+  box-shadow: 0 0 0 2px var(--brown);
+}
+
+.result-card h2 {
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  line-height: 1.55;
+  margin: 0 0 4px;
+}
+
+.result-card p { margin: 0 0 4px; font-size: 20px; }
+
+.hearts { display: flex; gap: 4px; margin: 4px 0; }
+
+.hearts button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  min-height: 0;
+}
+
+.treat-list { display: flex; flex-direction: column; gap: 6px; }
+
+.treat-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  background: var(--cream);
+  box-shadow: 0 0 0 2px var(--brown);
+  padding: 6px;
+}
+
+.local-note { color: var(--coral); font-size: 18px; }

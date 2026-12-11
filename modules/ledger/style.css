@@ -1,0 +1,80 @@
+.ledger { padding: 8px 12px 28px; display: flex; flex-direction: column; gap: 8px; }
+.ledger .status { margin: 0; }
+.ledger .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ledger .row { display: flex; gap: 8px; align-items: center; }
+.ledger .row .px-btn { flex: 1; }
+.meter {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  gap: 8px;
+  align-items: center;
+  background: var(--peach);
+  box-shadow: 0 0 0 3px var(--brown);
+  padding: 8px;
+}
+.meter canvas { width: 48px; height: 48px; background: var(--cream); box-shadow: 0 0 0 2px var(--brown); }
+.hp {
+  height: 16px;
+  background: var(--cream);
+  box-shadow: 0 0 0 2px var(--brown);
+}
+.hp > span { display: block; height: 100%; width: 0; background: var(--mint); }
+.amount {
+  font-family: var(--font-body);
+  font-size: 40px;
+  line-height: 1;
+  margin: 0;
+}
+.cat-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.cat-btn {
+  appearance: none;
+  border: 0;
+  background: var(--cream);
+  color: var(--brown);
+  box-shadow: 0 0 0 2px var(--brown);
+  padding: 4px 2px 6px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.cat-btn canvas { width: 32px; height: 32px; }
+.cat-btn span { font-size: 14px; line-height: 1; text-align: center; }
+.cat-btn.is-on { background: var(--gold); }
+.cat-btn:active, .cat-btn.is-down { transform: translate(2px, 2px); }
+.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.key {
+  appearance: none;
+  border: 0;
+  background: var(--gold);
+  color: var(--brown);
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  min-height: 48px;
+  box-shadow: 0 0 0 2px var(--brown), 3px 3px 0 0 var(--brown);
+  cursor: pointer;
+}
+.key.save { grid-column: span 2; background: var(--mint); }
+.bars { display: flex; flex-direction: column; gap: 4px; }
+.bar-row { display: grid; grid-template-columns: 72px 1fr 52px; gap: 6px; align-items: center; font-size: 16px; }
+.bar-track { height: 10px; background: var(--cream); box-shadow: 0 0 0 2px var(--brown); }
+.bar-track > span { display: block; height: 100%; background: var(--coral); }
+.day-block { margin-top: 8px; }
+.day-block h3 { margin: 0 0 4px; font-size: 18px; color: var(--coral); }
+.entry {
+  width: 100%;
+  text-align: left;
+  background: var(--cream);
+  box-shadow: 0 0 0 2px var(--brown);
+  border: 0;
+  padding: 8px;
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+.entry strong { font-weight: 400; }
+.file-btn { position: relative; overflow: hidden; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; }
