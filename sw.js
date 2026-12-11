@@ -1,4 +1,4 @@
-var CACHE = "ppb-v2";
+var CACHE = "ppb-v3";
 var ASSETS = [
   "./",
   "./index.html",

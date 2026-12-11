@@ -51,6 +51,8 @@
   var confetti = [];
   var busy = false;
   var showTreats = false;
+  var mapLoading = false;
+  var abortCtrl = null;
 
   function hasNonLatin(text) {
     return /[^\u0000-\u024F\s\d.,'"&()/+\-:#]/.test(text || "");
@@ -59,8 +61,8 @@
   function hashId(id) {
     var n = 0;
     var s = String(id || "x");
-    for (var i = 0; i < s.length; i++) n += s.charCodeAt(i);
-    return n;
+    for (var i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) | 0;
+    return Math.abs(n);
   }
 
   function loadSprites() {
@@ -95,26 +97,32 @@
 
   function categorize(tags) {
     var blob = ((tags.cuisine || "") + " " + (tags.amenity || "") + " " + (tags.name || "") + " " + (tags["name:en"] || "")).toLowerCase();
-    if (/japan|sushi|ramen|izakaya|udon|tempura|donburi/.test(blob)) return "japanese";
-    if (/chinese|dim.?sum|cantonese|dumpling|sichuan|congee|hong kong|noodle/.test(blob)) return "chinese";
-    if (/thai|viet|pho|banh/.test(blob)) return "thaiviet";
-    if (/korean|kimchi|bibim/.test(blob)) return "korean";
-    if (/cafe|coffee|bakery|dessert|tea/.test(blob) || tags.amenity === "cafe") return "cafe";
-    if (/burger|pizza|american|italian|french|steak|western|sandwich/.test(blob)) return "western";
-    if (tags.amenity === "fast_food" || /fast|fried|kebab/.test(blob)) return "fast";
+    if (/japan|sushi|ramen|izakaya|udon|tempura|donburi|yakitori|tonkatsu/.test(blob)) return "japanese";
+    if (/chinese|dim.?sum|cantonese|dumpling|sichuan|congee|hong.?kong|noodle|cha.?chaan|yum.?cha|wonton/.test(blob)) return "chinese";
+    if (/thai|viet|pho|banh|lao|cambodian/.test(blob)) return "thaiviet";
+    if (/korean|kimchi|bibim|bbq|samgye/.test(blob)) return "korean";
+    if (/cafe|coffee|bakery|dessert|tea|patisserie|ice.?cream|boba|bubble/.test(blob) || tags.amenity === "cafe") return "cafe";
+    if (/burger|pizza|american|italian|french|steak|western|sandwich|pasta|bistro/.test(blob)) return "western";
+    if (tags.amenity === "fast_food" || /fast|fried|kebab|fish.?and.?chips|takeaway/.test(blob)) return "fast";
     return "other";
   }
 
-  function priceVibe(tags) {
+  function priceVibe(tags, id) {
     var raw = String(tags.price || tags.price_range || tags.cost || tags.fee || "").toLowerCase();
-    if (raw.indexOf("$$$") >= 0 || raw === "3" || raw === "expensive") return 3;
-    if (raw.indexOf("$$") >= 0 || raw === "2") return 2;
-    if (raw.indexOf("$") >= 0 || raw === "1" || raw === "cheap" || raw === "no") return 1;
-    var cuisine = ((tags.cuisine || "") + " " + (tags.name || "")).toLowerCase();
-    if (/omakase|french|steakhouse|kaiseki|fine_dining/.test(cuisine)) return 3;
-    if (tags.amenity === "fast_food") return 1;
-    if (tags.amenity === "cafe") return 2;
-    return 2;
+    if (raw.indexOf("$$$") >= 0 || raw === "3" || raw === "expensive" || raw === "luxury") return 3;
+    if (raw.indexOf("$$") >= 0 || raw === "2" || raw === "moderate") return 2;
+    if (raw.indexOf("$") >= 0 || raw === "1" || raw === "cheap" || raw === "no" || raw === "budget") return 1;
+    var cuisine = ((tags.cuisine || "") + " " + (tags.name || "") + " " + (tags["name:en"] || "")).toLowerCase();
+    if (/omakase|french|steakhouse|kaiseki|fine.?dining|tasting|michelin/.test(cuisine)) return 3;
+    if (tags.amenity === "fast_food" || tags.takeaway === "only" || /fast|fried|kebab|snack|street/.test(cuisine)) return 1;
+    if (tags.amenity === "cafe" || /bakery|dessert|tea|coffee|boba|bubble/.test(cuisine)) {
+      return (hashId(id) % 2 === 0) ? 1 : 2;
+    }
+    // Spread remaining restaurants across 1/2/3 so price chips do something
+    var roll = hashId(id) % 10;
+    if (roll < 3) return 1;
+    if (roll < 8) return 2;
+    return 3;
   }
 
   function prettyCuisine(value) {
@@ -149,6 +157,12 @@
     return keep.length >= 6 ? keep : "";
   }
 
+  function originLabel() {
+    if (!origin) return "";
+    if (origin.source === "gps") return "Near you";
+    return origin.label || "Pinned spot";
+  }
+
   function setStatus(text) {
     if (statusEl) statusEl.textContent = text;
   }
@@ -171,6 +185,15 @@
     return pack;
   }
 
+  function recomputeDistances(list) {
+    if (!origin) return list;
+    return list.map(function (place) {
+      var copy = Object.assign({}, place);
+      copy.distance = haversine(origin.lat, origin.lon, place.lat, place.lon);
+      return copy;
+    });
+  }
+
   function parseElement(el) {
     var tags = el.tags || {};
     var lat = el.lat != null ? el.lat : (el.center && el.center.lat);
@@ -180,6 +203,7 @@
     var cat = categorize(tags);
     var named = englishName(tags, cat, id);
     var phoneRaw = tags.phone || tags["contact:phone"] || "";
+    var dist = haversine(origin.lat, origin.lon, lat, lon);
     return {
       id: id,
       name: named.name,
@@ -193,52 +217,93 @@
       cuisine: prettyCuisine(tags.cuisine),
       category: cat,
       amenity: tags.amenity || "",
-      price: priceVibe(tags),
-      distance: haversine(origin.lat, origin.lon, lat, lon),
+      price: priceVibe(tags, id),
+      distance: dist,
       custom: false
     };
   }
 
   function applyPlaces(list, note) {
-    places = list.slice().sort(function (a, b) { return a.distance - b.distance; }).slice(0, 60);
-    setStatus(note || (places.length + " bites within " + radiusLabel() + "."));
+    var withDist = recomputeDistances(list).filter(function (p) {
+      return p.custom || p.distance <= radius + 5;
+    });
+    places = withDist.slice().sort(function (a, b) { return a.distance - b.distance; }).slice(0, 60);
+    var where = originLabel();
+    var base = places.length + " bites within " + radiusLabel();
+    if (where) base += " · " + where;
+    setStatus(note || (base + "."));
     paintChips();
   }
 
   function samplePlaces() {
+    var baseLat = origin ? origin.lat : PRESETS[0].lat;
+    var baseLon = origin ? origin.lon : PRESETS[0].lon;
+    // ~111m per 0.001 deg lat; scatter within ~radius
+    var span = Math.min(radius, 450) / 111000;
     var samples = [
-      ["Lantern Sushi", "japanese", 1, 22.2834, 114.1572],
-      ["Dim Sum Basket", "chinese", 2, 22.2822, 114.1555],
-      ["Patty House", "western", 1, 22.2808, 114.1594],
-      ["Cream Cafe", "cafe", 2, 22.2841, 114.1602],
-      ["Basil Bowl", "thaiviet", 2, 22.2799, 114.1564],
-      ["Seoul Skillet", "korean", 3, 22.285, 114.1548],
-      ["Quick Bite", "fast", 1, 22.2811, 114.1611],
-      ["Noodle Nook", "chinese", 1, 22.2838, 114.1539]
+      ["Lantern Sushi", "japanese", 1],
+      ["Dim Sum Basket", "chinese", 2],
+      ["Patty House", "western", 1],
+      ["Cream Cafe", "cafe", 2],
+      ["Basil Bowl", "thaiviet", 2],
+      ["Seoul Skillet", "korean", 3],
+      ["Quick Bite", "fast", 1],
+      ["Noodle Nook", "chinese", 1],
+      ["Sugar Bun", "cafe", 1],
+      ["Oven Slice", "western", 2],
+      ["Pho Corner", "thaiviet", 1],
+      ["Grill Alley", "korean", 2]
     ];
     return samples.map(function (row, index) {
+      var ang = (index / samples.length) * Math.PI * 2;
+      var distFrac = 0.25 + (hashId(row[0] + index) % 70) / 100;
+      var lat = baseLat + Math.cos(ang) * span * distFrac;
+      var lon = baseLon + Math.sin(ang) * span * distFrac / Math.cos(baseLat * Math.PI / 180);
       return {
         id: "sample-" + index,
         name: row[0],
         localSign: false,
         mapName: row[0] + " Hong Kong",
-        lat: row[3],
-        lon: row[4],
-        address: "Sample spot near Central",
-        mapAddress: "Central Hong Kong",
+        lat: lat,
+        lon: lon,
+        address: "Sample spot near " + (originLabel() || "you"),
+        mapAddress: originLabel() || "Hong Kong",
         phone: "",
         cuisine: "sample",
         category: row[1],
         amenity: "restaurant",
         price: row[2],
-        distance: origin ? haversine(origin.lat, origin.lon, row[3], row[4]) : 400,
+        distance: haversine(baseLat, baseLon, lat, lon),
         custom: false
       };
     });
   }
 
+  function fetchWithTimeout(url, ms, signal) {
+    var timer = null;
+    var timed = new Promise(function (_, reject) {
+      timer = setTimeout(function () { reject(new Error("timeout")); }, ms);
+    });
+    return Promise.race([
+      fetch(url, { signal: signal }).then(function (res) {
+        clearTimeout(timer);
+        return res;
+      }, function (err) {
+        clearTimeout(timer);
+        throw err;
+      }),
+      timed
+    ]);
+  }
+
   function fetchOverpass(token) {
-    var query = "[out:json][timeout:25];(" +
+    if (abortCtrl) {
+      try { abortCtrl.abort(); } catch (e) {}
+    }
+    abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var signal = abortCtrl ? abortCtrl.signal : undefined;
+    mapLoading = true;
+    var query = "[out:json][timeout:12];(" +
       "node[\"amenity\"~\"^(restaurant|cafe|fast_food)$\"](around:" + radius + "," + origin.lat + "," + origin.lon + ");" +
       "way[\"amenity\"~\"^(restaurant|cafe|fast_food)$\"](around:" + radius + "," + origin.lat + "," + origin.lon + ");" +
       ");out center tags;";
@@ -247,27 +312,35 @@
       "https://overpass.kumi.systems/api/interpreter?data=" + encodeURIComponent(query),
       "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(query)
     ];
+    function finishFallback() {
+      mapLoading = false;
+      var stale = readCache(true);
+      if (stale && stale.places && stale.places.length) {
+        applyPlaces(stale.places, "The live map is sleepy. Using saved bites · " + originLabel() + ".");
+      } else {
+        applyPlaces(samplePlaces(), "The live map is sleepy, so these are sample bites · " + originLabel() + ".");
+      }
+    }
     function tryAt(index) {
       if (token !== life) return;
       if (index >= urls.length) {
-        var stale = readCache(true);
-        if (stale && stale.places && stale.places.length) {
-          applyPlaces(stale.places, "The live map is sleepy. Using saved bites.");
-        } else {
-          applyPlaces(samplePlaces(), "The live map is sleepy, so these are sample bites.");
-        }
+        finishFallback();
         return;
       }
-      fetch(urls[index]).then(function (res) {
+      fetchWithTimeout(urls[index], 8000, signal).then(function (res) {
         if (!res.ok) throw new Error("status");
-        return res.json();
+        return res.text().then(function (text) {
+          var data;
+          try { data = JSON.parse(text); } catch (e) { throw new Error("bad json"); }
+          return data;
+        });
       }).then(function (data) {
         if (token !== life) return;
         if (!data || data.error || !Array.isArray(data.elements)) throw new Error("bad map");
         var parsed = [];
         (data.elements || []).forEach(function (el) {
           var place = parseElement(el);
-          if (place) parsed.push(place);
+          if (place && place.distance <= radius + 5) parsed.push(place);
         });
         var slim = parsed.map(function (place) {
           return {
@@ -278,13 +351,15 @@
           };
         });
         PPB.storage.set(cacheKey(), { at: Date.now(), places: slim });
-        if (!slim.length) setStatus("No bites in this circle. Try a wider stroll.");
+        mapLoading = false;
+        if (!slim.length) setStatus("No bites in this circle. Try a wider stroll · " + originLabel() + ".");
         applyPlaces(slim);
       }).catch(function () {
+        if (token !== life) return;
         tryAt(index + 1);
       });
     }
-    setStatus("Sniffing the neighborhood...");
+    setStatus("Sniffing the neighborhood · " + originLabel() + "...");
     tryAt(0);
   }
 
@@ -293,7 +368,8 @@
     if (!force) {
       var fresh = readCache(false);
       if (fresh) {
-        applyPlaces(fresh.places, fresh.places.length + " bites saved nearby.");
+        mapLoading = false;
+        applyPlaces(fresh.places, fresh.places.length + " bites saved nearby · " + originLabel() + ".");
         return;
       }
     }
@@ -302,15 +378,21 @@
 
   function useOrigin(lat, lon, label, source) {
     origin = { lat: lat, lon: lon, label: label, source: source };
-    loadPlaces(false);
+    loadPlaces(true);
   }
 
   function searchNominatim(query) {
     var q = query.trim();
-    if (!q) return;
+    if (!q) {
+      setStatus("Type a district, or tap Use my location.");
+      return;
+    }
     setStatus("Asking the map post office...");
     var token = life;
-    fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(q))
+    fetchWithTimeout(
+      "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(q),
+      8000
+    )
       .then(function (res) { if (!res.ok) throw new Error("nominatim"); return res.json(); })
       .then(function (rows) {
         if (token !== life) return;
@@ -348,14 +430,18 @@
       if (!root) return;
       setStatus("Location is off, so we strolled to Central, Hong Kong.");
       useOrigin(PRESETS[0].lat, PRESETS[0].lon, PRESETS[0].q, "default");
-    }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 });
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
   }
 
   function filtered() {
     if (category === "favorites") {
       return Object.keys(favs).map(function (key) { return favs[key].place; }).filter(Boolean);
     }
+    if (!origin) return [];
     return places.filter(function (place) {
+      var dist = haversine(origin.lat, origin.lon, place.lat, place.lon);
+      place.distance = dist;
+      if (dist > radius + 5) return false;
       if (category !== "all" && place.category !== category) return false;
       if (price !== "any" && place.price !== price) return false;
       return true;
@@ -508,9 +594,13 @@
   }
 
   function crank(pool) {
+    if (mapLoading) {
+      setStatus("Still sniffing the map · " + originLabel() + "...");
+      return;
+    }
     var list = pool || filtered();
     if (!list.length) {
-      setStatus(category === "favorites" ? "Pin a treat first, then spin the list." : "No bites match. Widen the stroll or pick All.");
+      setStatus(category === "favorites" ? "Pin a treat first, then spin the list." : "No bites match. Widen the stroll or pick All · " + originLabel() + ".");
       return;
     }
     if (busy) return;
@@ -651,7 +741,7 @@
         mapName: name,
         lat: origin ? origin.lat : PRESETS[0].lat,
         lon: origin ? origin.lon : PRESETS[0].lon,
-        address: origin ? origin.label : "Central, Hong Kong",
+        address: origin ? originLabel() : "Central, Hong Kong",
         mapAddress: "",
         phone: "",
         cuisine: "saved treat",
@@ -685,16 +775,23 @@
     searchRow.className = "search-row";
     var field = document.createElement("input");
     field.className = "px-field";
-    field.placeholder = "Central, Hong Kong";
+    field.placeholder = "District or address";
     field.setAttribute("aria-label", "District search");
-    field.value = "Central, Hong Kong";
+    field.value = "";
     var searchBtn = document.createElement("button");
     searchBtn.type = "button";
     searchBtn.className = "px-btn";
     searchBtn.textContent = "Search";
     searchBtn.addEventListener("click", function () { searchNominatim(field.value); });
+    var locBtn = document.createElement("button");
+    locBtn.type = "button";
+    locBtn.className = "px-btn mint";
+    locBtn.textContent = "Use my location";
+    locBtn.setAttribute("aria-label", "Use my location");
+    locBtn.addEventListener("click", function () { locate(); });
     searchRow.appendChild(field);
     searchRow.appendChild(searchBtn);
+    searchRow.appendChild(locBtn);
 
     var presets = document.createElement("div");
     presets.className = "chip-row";
@@ -704,7 +801,7 @@
       btn.className = "px-chip";
       btn.textContent = preset.label;
       btn.addEventListener("click", function () {
-        field.value = preset.q;
+        field.value = "";
         useOrigin(preset.lat, preset.lon, preset.q, "preset");
       });
       presets.appendChild(btn);
@@ -720,7 +817,7 @@
       btn.textContent = item[1];
       btn.addEventListener("click", function () {
         radius = item[0];
-        if (origin) loadPlaces(false);
+        if (origin) loadPlaces(true);
         paintChips();
       });
       radii.appendChild(btn);
@@ -763,7 +860,7 @@
     surprise.className = "px-btn pink";
     surprise.setAttribute("data-quiet", "");
     surprise.textContent = "Surprise Me";
-    surprise.addEventListener("click", function () { crank(places.slice()); });
+    surprise.addEventListener("click", function () { crank(); });
     var turn = document.createElement("button");
     turn.type = "button";
     turn.className = "px-btn";
@@ -821,6 +918,7 @@
       phase = "idle";
       busy = false;
       confetti = [];
+      mapLoading = false;
       loadSprites().then(function (data) {
         if (token !== life) return;
         sprites = data;
@@ -838,6 +936,11 @@
       life += 1;
       if (raf) cancelAnimationFrame(raf);
       raf = 0;
+      if (abortCtrl) {
+        try { abortCtrl.abort(); } catch (e) {}
+        abortCtrl = null;
+      }
+      mapLoading = false;
       PPB.audio.stopModule();
       root = null;
       canvas = null;

@@ -5,21 +5,21 @@
   var W = 180;
   var H = 250;
   var platform = { x: 34, y: 46, w: 112, h: 118 };
+  var MAX_COINS = 42;
+  var COIN_CAP = 9999;
   var life = 0;
   var raf = 0;
   var last = 0;
   var sprites = null;
   var canvas = null;
   var root = null;
-  var hopperEl = null;
-  var scoreEl = null;
+  var balanceEl = null;
   var trophyEl = null;
   var slotEl = null;
   var reelEls = [];
   var slotText = null;
   var coins = [];
-  var hopper = 20;
-  var score = 0;
+  var balance = 20;
   var trophies = { duck: 0, cake: 0, cat: 0, console: 0, crown: 0 };
   var pusherT = 0;
   var auto = false;
@@ -31,6 +31,12 @@
   var rain = [];
   var soundAt = 0;
   var timeouts = [];
+  var shelfPrizes = [
+    { key: "duck", x: 42, bob: 0 },
+    { key: "cake", x: 70, bob: 0.7 },
+    { key: "cat", x: 98, bob: 1.4 },
+    { key: "crown", x: 126, bob: 2.1 }
+  ];
 
   var PRIZES = [
     ["duck", "Duck"],
@@ -55,18 +61,33 @@
   }
 
   function defaultSave() {
-    return { hopper: 20, score: 0, trophies: { duck: 0, cake: 0, cat: 0, console: 0, crown: 0 } };
+    return { balance: 20, trophies: { duck: 0, cake: 0, cat: 0, console: 0, crown: 0 } };
   }
 
   function loadSave() {
     var data = PPB.storage.get("pusher", null) || defaultSave();
-    hopper = data.hopper || 0;
-    score = data.score || 0;
+    // Migrate old hopper + score into one balance
+    if (typeof data.balance === "number") {
+      balance = data.balance;
+    } else {
+      balance = (data.hopper || 0) + (data.score || 0);
+    }
+    if (balance > COIN_CAP) balance = balance % (COIN_CAP + 1);
+    if (balance < 0) balance = 0;
     trophies = Object.assign({ duck: 0, cake: 0, cat: 0, console: 0, crown: 0 }, data.trophies || {});
   }
 
   function persist() {
-    PPB.storage.set("pusher", { hopper: hopper, score: score, trophies: trophies });
+    PPB.storage.set("pusher", { balance: balance, trophies: trophies });
+  }
+
+  function addBalance(n) {
+    var next = balance + n;
+    if (next > COIN_CAP) balance = 0;
+    else if (next < 0) balance = 0;
+    else balance = next;
+    paintHud();
+    persist();
   }
 
   function lipY() { return platform.y + platform.h; }
@@ -75,33 +96,35 @@
     return {
       x: x,
       y: y,
-      vx: (Math.random() - 0.5) * 30,
-      vy: 10 + Math.random() * 20,
-      r: kind === "giant" ? 10 : 6,
+      vx: (Math.random() - 0.5) * 20,
+      vy: 8 + Math.random() * 16,
+      r: kind === "giant" ? 9 : 5.5,
       kind: kind || "normal",
       falling: false,
-      gutter: false
+      gutter: false,
+      stuck: 0
     };
   }
 
   function seedPile() {
     coins = [];
-    for (var i = 0; i < 16; i++) {
-      coins.push(makeCoin(
-        platform.x + 14 + Math.random() * (platform.w - 28),
-        platform.y + 48 + Math.random() * 58,
+    for (var i = 0; i < 14; i++) {
+      var c = makeCoin(
+        platform.x + 16 + Math.random() * (platform.w - 32),
+        platform.y + 52 + Math.random() * 52,
         "normal"
-      ));
-      coins[i].vx = 0;
-      coins[i].vy = 0;
+      );
+      c.vx = 0;
+      c.vy = 0;
+      coins.push(c);
     }
   }
 
   function pusherBox() {
-    var travel = 50;
-    var y = platform.y + 6 + (Math.sin(pusherT * 1.25) + 1) / 2 * travel;
-    var vy = Math.cos(pusherT * 1.25) * 1.25 * travel / 2;
-    return { x: platform.x + 6, y: y, w: platform.w - 12, h: 14, vy: vy };
+    var travel = 54;
+    var y = platform.y + 4 + (Math.sin(pusherT * 1.35) + 1) / 2 * travel;
+    var vy = Math.cos(pusherT * 1.35) * 1.35 * travel / 2;
+    return { x: platform.x + 4, y: y, w: platform.w - 8, h: 16, vy: vy };
   }
 
   function basketX() {
@@ -119,19 +142,27 @@
   }
 
   function hitPusher(coin, box) {
-    var cx = Math.max(box.x, Math.min(coin.x, box.x + box.w));
-    var cy = Math.max(box.y, Math.min(coin.y, box.y + box.h));
-    var dx = coin.x - cx;
-    var dy = coin.y - cy;
-    var d2 = dx * dx + dy * dy;
-    if (d2 > coin.r * coin.r) return;
-    if (d2 < 0.001) { dx = 0; dy = 1; d2 = 1; }
-    var dist = Math.sqrt(d2);
-    coin.x += (dx / dist) * (coin.r - dist);
-    coin.y += (dy / dist) * (coin.r - dist);
-    if (box.vy > 0) {
-      coin.vy = Math.max(coin.vy, box.vy);
-      coin.vx += (Math.random() - 0.5) * 16;
+    // Solid bar: push coins whose centers overlap the bar vertically and horizontally
+    var top = box.y;
+    var bottom = box.y + box.h;
+    var left = box.x;
+    var right = box.x + box.w;
+    if (coin.x + coin.r < left || coin.x - coin.r > right) return;
+    if (coin.y + coin.r < top || coin.y - coin.r > bottom + 4) return;
+    // If coin is in front of the advancing face, shove it forward
+    if (box.vy > 0 && coin.y >= top - coin.r) {
+      var face = bottom;
+      if (coin.y < face + coin.r) {
+        coin.y = face + coin.r + 0.5;
+        coin.vy = Math.max(coin.vy, box.vy * 1.35 + 18);
+        coin.vx += (Math.random() - 0.5) * 24;
+        coin.stuck = 0;
+      }
+    } else if (box.vy <= 0) {
+      // Retracting: light contact only
+      if (coin.y < bottom && coin.y > top) {
+        coin.y = bottom + coin.r * 0.2;
+      }
     }
   }
 
@@ -139,22 +170,27 @@
     var dx = b.x - a.x;
     var dy = b.y - a.y;
     var dist = Math.hypot(dx, dy) || 0.001;
-    var min = a.r + b.r;
+    var min = a.r + b.r - 0.2;
     if (dist >= min) return;
     var nx = dx / dist;
     var ny = dy / dist;
-    var overlap = (min - dist) * 0.5;
+    var overlap = (min - dist) * 0.55;
     a.x -= nx * overlap;
     a.y -= ny * overlap;
     b.x += nx * overlap;
     b.y += ny * overlap;
     var rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
     if (rel > 0) {
-      var j = rel * 0.7;
+      var j = rel * 0.55;
       a.vx -= nx * j;
       a.vy -= ny * j;
       b.vx += nx * j;
       b.vy += ny * j;
+    }
+    // Prefer forward drift when jammed side-by-side
+    if (Math.abs(ny) < 0.35 && Math.abs(nx) > 0.65) {
+      a.vy += 6;
+      b.vy += 6;
     }
   }
 
@@ -166,12 +202,9 @@
   }
 
   function award(kind) {
-    if (kind === "gem") score += 10;
-    else if (kind === "giant") score += 5;
-    else score += 1;
+    var n = kind === "gem" ? 10 : kind === "giant" ? 5 : 1;
+    addBalance(n);
     playCoin();
-    paintHud();
-    persist();
   }
 
   function triggerSpin() {
@@ -204,7 +237,7 @@
       paintTrophies();
     }
     var kind = result === "gem" ? "gem" : "giant";
-    var count = result === "gem" ? 7 : 8;
+    var count = result === "gem" ? 6 : 7;
     for (var i = 0; i < count; i++) {
       rain.push({
         at: performance.now() + i * 90,
@@ -223,10 +256,9 @@
   function step(dt) {
     pusherT += dt;
     var box = pusherBox();
-    var ready = [];
     rain = rain.filter(function (drop) {
       if (performance.now() >= drop.at) {
-        if (coins.length < 70) coins.push(makeCoin(drop.x, platform.y + 8, drop.kind));
+        if (coins.length < MAX_COINS) coins.push(makeCoin(drop.x, platform.y + 8, drop.kind));
         return false;
       }
       return true;
@@ -238,19 +270,35 @@
       }
       coin.x += coin.vx * dt;
       coin.y += coin.vy * dt;
-      var damp = Math.exp(-1.35 * dt);
+      var damp = Math.exp(-1.1 * dt);
       coin.vx *= damp;
       coin.vy *= damp;
-      if (coin.falling) coin.vy += 360 * dt;
-      else hitPusher(coin, box);
+      if (coin.falling) {
+        coin.vy += 380 * dt;
+      } else {
+        hitPusher(coin, box);
+        // Gentle forward creep so piles never freeze forever
+        coin.vy += 10 * dt;
+        var sp = Math.hypot(coin.vx, coin.vy);
+        if (sp < 8) {
+          coin.stuck = (coin.stuck || 0) + dt;
+          if (coin.stuck > 0.9) {
+            coin.vy += 28 + Math.random() * 20;
+            coin.vx += (Math.random() - 0.5) * 30;
+            coin.stuck = 0;
+          }
+        } else {
+          coin.stuck = 0;
+        }
+      }
       var nearFront = coin.y > lipY() - 34;
       if (!coin.falling && !nearFront) {
-        if (coin.x < platform.x + coin.r) { coin.x = platform.x + coin.r; coin.vx = Math.abs(coin.vx); }
+        if (coin.x < platform.x + coin.r) { coin.x = platform.x + coin.r; coin.vx = Math.abs(coin.vx) * 0.6; }
         if (coin.x > platform.x + platform.w - coin.r) {
           coin.x = platform.x + platform.w - coin.r;
-          coin.vx = -Math.abs(coin.vx);
+          coin.vx = -Math.abs(coin.vx) * 0.6;
         }
-        if (coin.y < platform.y + coin.r) { coin.y = platform.y + coin.r; coin.vy *= -0.2; }
+        if (coin.y < platform.y + coin.r + 2) { coin.y = platform.y + coin.r + 2; coin.vy = Math.max(coin.vy, 12); }
       }
       if (!coin.falling && nearFront && (coin.x < platform.x || coin.x > platform.x + platform.w)) {
         coin.falling = true;
@@ -260,30 +308,33 @@
         coin.falling = true;
         coin.gutter = false;
       }
-      if (!coin.falling && !spinning && coin.vy > 40 && coin.y > lipY() - 8) {
+      if (!coin.falling && !spinning && coin.vy > 30 && coin.y > lipY() - 10) {
         if (Math.abs(coin.x - basketX()) < 12) {
           coin.dead = true;
           triggerSpin();
         }
       }
-      var sp = Math.hypot(coin.vx, coin.vy);
-      if (sp > 260) { coin.vx *= 260 / sp; coin.vy *= 260 / sp; }
+      var spd = Math.hypot(coin.vx, coin.vy);
+      if (spd > 240) { coin.vx *= 240 / spd; coin.vy *= 240 / spd; }
       if (coin.falling && coin.y > H - 16) {
         coin.dead = true;
         if (coin.gutter) PPB.audio.play("lose", { channel: "module" });
         else award(coin.kind);
       }
     });
-    for (var pass = 0; pass < 2; pass++) {
-      for (var i = 0; i < coins.length; i++) {
-        for (var j = i + 1; j < coins.length; j++) {
-          if (!coins[i].falling && !coins[j].falling) resolvePair(coins[i], coins[j]);
-        }
+    // One cheap collision pass with early exit by y-sort bands
+    var sorted = coins.slice().sort(function (a, b) { return a.y - b.y; });
+    for (var i = 0; i < sorted.length; i++) {
+      if (sorted[i].falling) continue;
+      for (var j = i + 1; j < sorted.length; j++) {
+        if (sorted[j].falling) continue;
+        if (sorted[j].y - sorted[i].y > 18) break;
+        resolvePair(sorted[i], sorted[j]);
       }
     }
     coins = coins.filter(function (coin) { return !coin.dead; });
-    if (auto && hopper > 0 && coins.length < 60 && performance.now() > autoAt) {
-      autoAt = performance.now() + 180;
+    if (auto && balance > 0 && coins.length < MAX_COINS - 2 && performance.now() > autoAt) {
+      autoAt = performance.now() + 220;
       dropAt(platform.x + 18 + Math.random() * (platform.w - 36));
     }
     if (spinning && !result && performance.now() > spinUntil) finishSpin();
@@ -293,60 +344,112 @@
     ctx.fillStyle = color;
     var rr = r * r;
     for (var y = -r; y <= r; y++) {
-      for (var x = -r; x <= r; x++) {
-        if (x * x + y * y <= rr) ctx.fillRect((cx + x) | 0, (cy + y) | 0, 1, 1);
-      }
+      var span = Math.sqrt(rr - y * y) | 0;
+      ctx.fillRect((cx - span) | 0, (cy + y) | 0, span * 2 + 1, 1);
     }
   }
 
   function drawCoin(ctx, coin) {
     var p = project(coin.x, coin.y);
     var r = Math.max(3, Math.round(coin.r * p.s));
-    var color = coin.kind === "gem" ? PPB.palette.mint : coin.kind === "giant" ? PPB.palette.gold : PPB.palette.gold;
-    ctx.fillStyle = PPB.palette.brown;
-    for (var edge = 1; edge <= 3; edge++) {
-      ctx.fillRect((p.x - r + 1) | 0, (p.y + r - 1 + edge) | 0, r * 2 - 2, 1);
-    }
-    fillDisc(ctx, p.x | 0, p.y | 0, r, color);
-    if (coin.kind === "gem") fillDisc(ctx, p.x | 0, p.y | 0, Math.max(2, r - 2), PPB.palette.cream);
+    var face = coin.kind === "gem" ? PPB.palette.mint : PPB.palette.gold;
+    var rim = PPB.palette.coral;
+    var dark = PPB.palette.brown;
+    // Thickness / edge stack
+    ctx.fillStyle = dark;
+    ctx.fillRect((p.x - r + 1) | 0, (p.y + r - 1) | 0, r * 2 - 2, 3);
+    ctx.fillStyle = rim;
+    ctx.fillRect((p.x - r + 1) | 0, (p.y + r - 2) | 0, r * 2 - 2, 2);
+    fillDisc(ctx, p.x | 0, p.y | 0, r, face);
+    fillDisc(ctx, p.x | 0, (p.y - 1) | 0, Math.max(2, r - 2), coin.kind === "gem" ? PPB.palette.cream : "#FFE08A");
     ctx.fillStyle = PPB.palette.cream;
     ctx.fillRect((p.x - 2) | 0, (p.y - 2) | 0, 2, 2);
+    if (coin.kind === "giant") {
+      ctx.fillStyle = dark;
+      ctx.fillRect((p.x - 1) | 0, (p.y - 2) | 0, 2, 4);
+      ctx.fillRect((p.x - 2) | 0, (p.y - 1) | 0, 4, 2);
+    }
+  }
+
+  function drawCabinet(ctx, now) {
+    var c = PPB.palette;
+    // Outer cabinet wood
+    ctx.fillStyle = c.brown;
+    ctx.fillRect(0, 0, W, H);
+    // Side panels
+    ctx.fillStyle = c.coral;
+    ctx.fillRect(6, platform.y - 8, 26, platform.h + 36);
+    ctx.fillRect(W - 32, platform.y - 8, 26, platform.h + 36);
+    // Marquee lights
+    for (var i = 0; i < 9; i++) {
+      var on = Math.floor(now / 180 + i) % 2 === 0;
+      ctx.fillStyle = on ? c.gold : c.pink;
+      ctx.fillRect(14 + i * 18, 6, 8, 6);
+    }
+    // Top shelf for plushies
+    ctx.fillStyle = c.peach;
+    ctx.fillRect(28, 18, W - 56, 22);
+    ctx.fillStyle = c.brown;
+    ctx.fillRect(28, 38, W - 56, 3);
+    shelfPrizes.forEach(function (item, idx) {
+      var bob = Math.sin(now / 420 + item.bob) * 1.5;
+      if (sprites.prizes[item.key]) {
+        PPB.drawSprite(ctx, sprites.prizes[item.key].a, item.x, 20 + bob, { scale: 1 });
+      }
+    });
+    // Playfield glass tint
+    for (var row = 0; row < platform.h; row++) {
+      var t = row / platform.h;
+      var inset = (1 - t) * 14;
+      ctx.fillStyle = row % 12 < 6 ? c.cream : "#F7E6C8";
+      ctx.fillRect(platform.x + inset, platform.y + row, platform.w - inset * 2, 1);
+    }
+    // Metal rails
+    ctx.fillStyle = c.gold;
+    ctx.fillRect(platform.x - 2, platform.y, 3, platform.h);
+    ctx.fillRect(platform.x + platform.w - 1, platform.y, 3, platform.h);
+    // Coin tray
+    ctx.fillStyle = c.peach;
+    ctx.fillRect(18, lipY() + 6, W - 36, 30);
+    ctx.fillStyle = c.coral;
+    ctx.fillRect(22, lipY() + 10, W - 44, 18);
+    ctx.fillStyle = c.gold;
+    ctx.fillRect(40, lipY() + 14, W - 80, 8);
+    // Neon title strip
+    ctx.fillStyle = c.pink;
+    ctx.fillRect(48, H - 18, 84, 10);
+    ctx.fillStyle = c.cream;
+    ctx.fillRect(52, H - 16, 8, 6);
+    ctx.fillRect(64, H - 16, 8, 6);
+    ctx.fillRect(76, H - 16, 8, 6);
   }
 
   function draw() {
     if (!canvas) return;
     var ctx = canvas.getContext("2d");
-    var c = PPB.palette;
-    ctx.fillStyle = c.brown;
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = c.coral;
-    ctx.fillRect(8, platform.y, 22, platform.h + 20);
-    ctx.fillRect(W - 30, platform.y, 22, platform.h + 20);
-    ctx.fillStyle = c.peach;
-    ctx.fillRect(18, lipY() + 8, W - 36, 28);
-    for (var row = 0; row < platform.h; row++) {
-      var t = row / platform.h;
-      var inset = (1 - t) * 14;
-      ctx.fillStyle = row % 10 < 5 ? c.cream : c.peach;
-      ctx.fillRect(platform.x + inset, platform.y + row, platform.w - inset * 2, 1);
-    }
+    var now = performance.now();
+    drawCabinet(ctx, now);
     var sorted = coins.slice().sort(function (a, b) { return a.y - b.y; });
     sorted.forEach(function (coin) { if (!coin.falling) drawCoin(ctx, coin); });
     var box = pusherBox();
     var left = project(box.x, box.y);
     var right = project(box.x + box.w, box.y);
-    ctx.fillStyle = c.gold;
-    ctx.fillRect(left.x, left.y, Math.max(4, right.x - left.x), 8);
-    ctx.fillStyle = c.brown;
-    ctx.fillRect(left.x, left.y + 8, Math.max(4, right.x - left.x), 3);
-    ctx.fillStyle = c.coral;
-    for (var stripe = 0; stripe < 4; stripe++) ctx.fillRect(left.x + 6 + stripe * 14, left.y + 2, 4, 4);
+    var bw = Math.max(4, right.x - left.x);
+    // Metallic pusher bar
+    ctx.fillStyle = PPB.palette.gold;
+    ctx.fillRect(left.x, left.y, bw, 10);
+    ctx.fillStyle = "#FFE08A";
+    ctx.fillRect(left.x + 2, left.y + 1, bw - 4, 3);
+    ctx.fillStyle = PPB.palette.brown;
+    ctx.fillRect(left.x, left.y + 10, bw, 4);
+    ctx.fillStyle = PPB.palette.coral;
+    for (var stripe = 0; stripe < 5; stripe++) ctx.fillRect(left.x + 4 + stripe * 16, left.y + 3, 5, 4);
     var bp = project(basketX(), lipY() - 8);
-    ctx.fillStyle = c.mint;
+    ctx.fillStyle = PPB.palette.mint;
     ctx.fillRect(bp.x - 10, bp.y - 8, 20, 10);
-    ctx.fillStyle = c.brown;
+    ctx.fillStyle = PPB.palette.brown;
     ctx.fillRect(bp.x - 10, bp.y + 2, 20, 3);
-    ctx.fillStyle = c.gold;
+    ctx.fillStyle = PPB.palette.gold;
     ctx.fillRect(bp.x - 2, bp.y - 4, 4, 4);
     sorted.forEach(function (coin) { if (coin.falling) drawCoin(ctx, coin); });
     if (spinning) {
@@ -385,8 +488,7 @@
   }
 
   function paintHud() {
-    if (hopperEl) hopperEl.textContent = "Hopper " + hopper;
-    if (scoreEl) scoreEl.textContent = "Won " + score;
+    if (balanceEl) balanceEl.textContent = "Coins " + balance;
   }
 
   function paintTrophies() {
@@ -408,28 +510,25 @@
   }
 
   function dropAt(x) {
-    if (hopper <= 0) return false;
-    if (coins.length >= 70) return false;
-    hopper -= 1;
+    if (balance <= 0) return false;
+    if (coins.length >= MAX_COINS) return false;
+    addBalance(-1);
     var clamped = Math.max(platform.x + 12, Math.min(platform.x + platform.w - 12, x));
     coins.push(makeCoin(clamped, platform.y + 10, "normal"));
-    paintHud();
-    persist();
     return true;
   }
 
   function addCoins(n) {
-    hopper += n;
-    paintHud();
-    persist();
+    addBalance(n);
     PPB.audio.play("coin", { channel: "module" });
   }
 
   function nudge() {
     coins.forEach(function (coin) {
       if (!coin.falling) {
-        coin.vx += (Math.random() - 0.5) * 160;
-        coin.vy += 40 + Math.random() * 80;
+        coin.vx += (Math.random() - 0.5) * 180;
+        coin.vy += 70 + Math.random() * 90;
+        coin.stuck = 0;
       }
     });
     var stage = root.querySelector(".pusher-stage");
@@ -447,10 +546,8 @@
     root.className = "pusher";
     var hud = document.createElement("div");
     hud.className = "hud";
-    hopperEl = document.createElement("span");
-    scoreEl = document.createElement("span");
-    hud.appendChild(hopperEl);
-    hud.appendChild(scoreEl);
+    balanceEl = document.createElement("span");
+    hud.appendChild(balanceEl);
     var stage = document.createElement("div");
     stage.className = "pusher-stage";
     canvas = document.createElement("canvas");
@@ -503,7 +600,7 @@
     action("Nudge Machine", true, nudge);
     var hint = document.createElement("p");
     hint.className = "hint";
-    hint.textContent = "Tap the glass to drop a coin. Front lip scores, side gutters swallow.";
+    hint.textContent = "Tap the glass to drop a coin. Front lip scores, side gutters swallow. Coins cap at 9999 then reset.";
     trophyEl = document.createElement("div");
     trophyEl.className = "trophies";
     root.appendChild(hud);
@@ -519,7 +616,7 @@
       var x = (event.clientX - rect.left) * (canvas.width / rect.width);
       var mapped = platform.x + ((x - 20) / (W - 40)) * platform.w;
       if (!dropAt(mapped)) {
-        hint.textContent = hopper <= 0 ? "Hopper is empty. Add a stack of coins." : "The table is full. Let a few fall.";
+        hint.textContent = balance <= 0 ? "Out of coins. Add a stack." : "The table is full. Let a few fall.";
       }
     });
     last = performance.now();
