@@ -1,0 +1,173 @@
+.frog {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px calc(10px + var(--safe-bottom));
+  overflow: hidden;
+}
+
+.frog-hud, .frog-log {
+  margin: 0;
+  text-align: center;
+}
+
+.frog-hud {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  line-height: 1.6;
+}
+
+.frog-log {
+  min-height: 22px;
+  font-size: 20px;
+  color: var(--coral);
+}
+
+.frog-tabs, .frog-controls {
+  display: grid;
+  gap: 8px;
+}
+
+.frog-tabs { grid-template-columns: repeat(4, 1fr); }
+
+.frog-tabs .px-btn, .frog-controls .px-btn {
+  min-height: 48px;
+  width: 100%;
+  padding: 8px 4px;
+  touch-action: manipulation;
+}
+
+.frog-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.frog-stage {
+  background: var(--brown);
+  padding: 6px;
+  box-shadow: inset 0 0 0 4px var(--peach);
+}
+
+.frog-stage canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: #c6ec9a;
+  touch-action: none;
+}
+
+.trip-bar {
+  height: 14px;
+  background: var(--peach);
+  box-shadow: inset 0 0 0 2px var(--brown);
+  display: none;
+}
+
+.trip-bar span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--mint);
+}
+
+.trip-bar.on { display: block; }
+
+.frog-controls { grid-template-columns: 1fr 1fr; }
+
+.shop-row, .pack-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  background: var(--peach);
+  box-shadow: 0 0 0 2px var(--brown);
+  padding: 6px;
+}
+
+.shop-row p, .pack-row p { margin: 0; font-size: 18px; }
+
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.choice-row .px-chip { min-height: 40px; }
+
+.album-grid, .souv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.album-card, .souv-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--cream);
+  box-shadow: 0 0 0 2px var(--brown);
+  padding: 6px;
+  text-align: left;
+}
+
+.album-card {
+  appearance: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  width: 100%;
+}
+
+.album-card canvas, .polaroid canvas {
+  width: 96px;
+  height: 64px;
+  background: #111;
+  image-rendering: pixelated;
+  flex: 0 0 auto;
+}
+
+.polaroid-wrap {
+  position: absolute;
+  inset: 0;
+  background: rgba(44, 36, 28, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 3;
+}
+
+.polaroid {
+  background: var(--cream);
+  box-shadow: 0 0 0 3px var(--brown), 6px 6px 0 0 var(--brown);
+  padding: 10px 10px 12px;
+  width: min(280px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.polaroid canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 112 / 72;
+}
+
+.polaroid h2, .polaroid p { margin: 0; text-align: center; }
+
+.polaroid h2 {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.frog { position: relative; }

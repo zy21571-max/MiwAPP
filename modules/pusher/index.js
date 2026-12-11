@@ -21,7 +21,11 @@
   var coins = [];
   var balance = 20;
   var trophies = { duck: 0, cake: 0, cat: 0, console: 0, crown: 0 };
-  var pusherT = 0;
+  var clock = 0;
+  var pusherExt = 0;
+  var pusherDir = 0;
+  var strokeQueue = 0;
+  var nudgedThisStroke = false;
   var auto = false;
   var autoAt = 0;
   var spinning = false;
@@ -92,43 +96,66 @@
 
   function lipY() { return platform.y + platform.h; }
 
+  var STROKE = 18;
+
   function makeCoin(x, y, kind) {
     return {
       x: x,
       y: y,
-      vx: (Math.random() - 0.5) * 20,
-      vy: 8 + Math.random() * 16,
+      vx: (Math.random() - 0.5) * 6,
+      vy: 0,
       r: kind === "giant" ? 9 : 5.5,
       kind: kind || "normal",
       falling: false,
       gutter: false,
-      stuck: 0
+      stuck: 0,
+      overlapT: 0
     };
   }
 
   function seedPile() {
     coins = [];
-    for (var i = 0; i < 14; i++) {
-      var c = makeCoin(
-        platform.x + 16 + Math.random() * (platform.w - 32),
-        platform.y + 52 + Math.random() * 52,
-        "normal"
-      );
-      c.vx = 0;
-      c.vy = 0;
-      coins.push(c);
+    for (var r = 0; r < 4; r++) {
+      for (var c = 0; c < 6; c++) {
+        var coin = makeCoin(
+          platform.x + 18 + c * 14 + (r % 2) * 6,
+          platform.y + 36 + r * 12,
+          "normal"
+        );
+        coin.vx = 0;
+        coins.push(coin);
+      }
     }
   }
 
+  function requestStroke() {
+    if (pusherDir === 0 && pusherExt < 0.02) pusherDir = 1;
+    else strokeQueue = Math.min(2, strokeQueue + 1);
+  }
+
   function pusherBox() {
-    var travel = 54;
-    var y = platform.y + 4 + (Math.sin(pusherT * 1.35) + 1) / 2 * travel;
-    var vy = Math.cos(pusherT * 1.35) * 1.35 * travel / 2;
-    return { x: platform.x + 4, y: y, w: platform.w - 8, h: 16, vy: vy };
+    var y = platform.y + 2 + pusherExt * STROKE;
+    return { x: platform.x + 6, y: y, w: platform.w - 12, h: 14 };
   }
 
   function basketX() {
-    return platform.x + platform.w / 2 + Math.sin(pusherT * 1.6) * 28;
+    return platform.x + platform.w / 2 + Math.sin(clock * 0.85) * 26;
+  }
+
+  function applyNudge() {
+    var box = pusherBox();
+    var face = box.y + box.h;
+    coins.forEach(function (coin) {
+      if (coin.falling || coin.dead) return;
+      if (coin.x + coin.r < box.x || coin.x - coin.r > box.x + box.w) return;
+      if (coin.y + coin.r < face - 2) return;
+      var depth = Math.max(0, coin.y - face);
+      var falloff = Math.max(0.72, 1 - depth / 220);
+      coin.y += 9 * falloff;
+      coin.vy = 16 * falloff;
+      coin.vx += (Math.random() - 0.5) * 5;
+      coin.stuck = 0;
+    });
   }
 
   function project(x, y) {
@@ -141,27 +168,27 @@
     return { x: left + u * (right - left), y: platform.y + Math.min(t, 1.15) * platform.h, s: 0.82 + Math.min(t, 1) * 0.28 };
   }
 
-  function hitPusher(coin, box) {
-    // Solid bar: push coins whose centers overlap the bar vertically and horizontally
-    var top = box.y;
-    var bottom = box.y + box.h;
-    var left = box.x;
-    var right = box.x + box.w;
-    if (coin.x + coin.r < left || coin.x - coin.r > right) return;
-    if (coin.y + coin.r < top || coin.y - coin.r > bottom + 4) return;
-    // If coin is in front of the advancing face, shove it forward
-    if (box.vy > 0 && coin.y >= top - coin.r) {
-      var face = bottom;
-      if (coin.y < face + coin.r) {
-        coin.y = face + coin.r + 0.5;
-        coin.vy = Math.max(coin.vy, box.vy * 1.35 + 18);
-        coin.vx += (Math.random() - 0.5) * 24;
-        coin.stuck = 0;
+  function stepPusher(dt) {
+    var rate = 2.8;
+    if (pusherDir > 0) {
+      pusherExt += rate * dt;
+      if (pusherExt >= 1) {
+        pusherExt = 1;
+        if (!nudgedThisStroke) {
+          applyNudge();
+          nudgedThisStroke = true;
+        }
+        pusherDir = -1;
       }
-    } else if (box.vy <= 0) {
-      // Retracting: light contact only
-      if (coin.y < bottom && coin.y > top) {
-        coin.y = bottom + coin.r * 0.2;
+    } else if (pusherDir < 0) {
+      pusherExt -= rate * 1.25 * dt;
+      if (pusherExt <= 0) {
+        pusherExt = 0;
+        nudgedThisStroke = false;
+        if (strokeQueue > 0) {
+          strokeQueue -= 1;
+          pusherDir = 1;
+        } else pusherDir = 0;
       }
     }
   }
@@ -170,28 +197,25 @@
     var dx = b.x - a.x;
     var dy = b.y - a.y;
     var dist = Math.hypot(dx, dy) || 0.001;
-    var min = a.r + b.r - 0.2;
-    if (dist >= min) return;
+    var min = a.r + b.r - 0.25;
+    if (dist >= min) return 0;
     var nx = dx / dist;
     var ny = dy / dist;
-    var overlap = (min - dist) * 0.55;
-    a.x -= nx * overlap;
-    a.y -= ny * overlap;
-    b.x += nx * overlap;
-    b.y += ny * overlap;
+    var overlap = min - dist;
+    var corr = overlap * 0.65;
+    a.x -= nx * corr * 0.5;
+    a.y -= ny * corr * 0.5;
+    b.x += nx * corr * 0.5;
+    b.y += ny * corr * 0.5;
     var rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
     if (rel > 0) {
-      var j = rel * 0.55;
+      var j = rel * 0.15;
       a.vx -= nx * j;
       a.vy -= ny * j;
       b.vx += nx * j;
       b.vy += ny * j;
     }
-    // Prefer forward drift when jammed side-by-side
-    if (Math.abs(ny) < 0.35 && Math.abs(nx) > 0.65) {
-      a.vy += 6;
-      b.vy += 6;
-    }
+    return overlap;
   }
 
   function playCoin() {
@@ -254,11 +278,16 @@
   }
 
   function step(dt) {
-    pusherT += dt;
-    var box = pusherBox();
+    clock += dt;
+    stepPusher(dt);
+    var gutterTop = lipY() - 28;
     rain = rain.filter(function (drop) {
       if (performance.now() >= drop.at) {
-        if (coins.length < MAX_COINS) coins.push(makeCoin(drop.x, platform.y + 8, drop.kind));
+        if (coins.length < MAX_COINS) {
+          var coin = makeCoin(drop.x, platform.y + 22, drop.kind);
+          coin.vy = 10;
+          coins.push(coin);
+        }
         return false;
       }
       return true;
@@ -268,70 +297,78 @@
         coin.dead = true;
         return;
       }
+      if (coin.falling) {
+        coin.vy += 460 * dt;
+        coin.x += coin.vx * dt;
+        coin.y += coin.vy * dt;
+        if (coin.y > H - 16) {
+          coin.dead = true;
+          if (coin.gutter) PPB.audio.play("lose", { channel: "module" });
+          else award(coin.kind);
+        }
+        return;
+      }
       coin.x += coin.vx * dt;
       coin.y += coin.vy * dt;
-      var damp = Math.exp(-1.1 * dt);
+      var damp = Math.exp(-8 * dt);
       coin.vx *= damp;
       coin.vy *= damp;
-      if (coin.falling) {
-        coin.vy += 380 * dt;
-      } else {
-        hitPusher(coin, box);
-        // Gentle forward creep so piles never freeze forever
-        coin.vy += 10 * dt;
-        var sp = Math.hypot(coin.vx, coin.vy);
-        if (sp < 8) {
-          coin.stuck = (coin.stuck || 0) + dt;
-          if (coin.stuck > 0.9) {
-            coin.vy += 28 + Math.random() * 20;
-            coin.vx += (Math.random() - 0.5) * 30;
-            coin.stuck = 0;
-          }
-        } else {
-          coin.stuck = 0;
+      if (Math.hypot(coin.vx, coin.vy) < 6) { coin.vx = 0; coin.vy = 0; }
+      if (coin.y < gutterTop) {
+        if (coin.x < platform.x + coin.r + 1) {
+          coin.x = platform.x + coin.r + 1;
+          coin.vx = Math.abs(coin.vx) * 0.2;
         }
-      }
-      var nearFront = coin.y > lipY() - 34;
-      if (!coin.falling && !nearFront) {
-        if (coin.x < platform.x + coin.r) { coin.x = platform.x + coin.r; coin.vx = Math.abs(coin.vx) * 0.6; }
-        if (coin.x > platform.x + platform.w - coin.r) {
-          coin.x = platform.x + platform.w - coin.r;
-          coin.vx = -Math.abs(coin.vx) * 0.6;
+        if (coin.x > platform.x + platform.w - coin.r - 1) {
+          coin.x = platform.x + platform.w - coin.r - 1;
+          coin.vx = -Math.abs(coin.vx) * 0.2;
         }
-        if (coin.y < platform.y + coin.r + 2) { coin.y = platform.y + coin.r + 2; coin.vy = Math.max(coin.vy, 12); }
-      }
-      if (!coin.falling && nearFront && (coin.x < platform.x || coin.x > platform.x + platform.w)) {
+      } else if (coin.x < platform.x + 8 || coin.x > platform.x + platform.w - 8) {
         coin.falling = true;
         coin.gutter = true;
+        coin.vy = Math.max(coin.vy, 30);
+        return;
       }
-      if (!coin.falling && coin.y >= lipY()) {
-        coin.falling = true;
-        coin.gutter = false;
-      }
-      if (!coin.falling && !spinning && coin.vy > 30 && coin.y > lipY() - 10) {
-        if (Math.abs(coin.x - basketX()) < 12) {
+      if (coin.y < platform.y + 8) { coin.y = platform.y + 8; coin.vy = Math.max(0, coin.vy); }
+      if (coin.y >= lipY() - 0.5) {
+        if (!spinning && Math.abs(coin.x - basketX()) < 14) {
           coin.dead = true;
           triggerSpin();
+        } else {
+          coin.falling = true;
+          coin.gutter = false;
+          coin.vy = Math.max(coin.vy, 40);
         }
       }
-      var spd = Math.hypot(coin.vx, coin.vy);
-      if (spd > 240) { coin.vx *= 240 / spd; coin.vy *= 240 / spd; }
-      if (coin.falling && coin.y > H - 16) {
-        coin.dead = true;
-        if (coin.gutter) PPB.audio.play("lose", { channel: "module" });
-        else award(coin.kind);
-      }
     });
-    // One cheap collision pass with early exit by y-sort bands
-    var sorted = coins.slice().sort(function (a, b) { return a.y - b.y; });
-    for (var i = 0; i < sorted.length; i++) {
-      if (sorted[i].falling) continue;
-      for (var j = i + 1; j < sorted.length; j++) {
-        if (sorted[j].falling) continue;
-        if (sorted[j].y - sorted[i].y > 18) break;
-        resolvePair(sorted[i], sorted[j]);
+    for (var pass = 0; pass < 4; pass++) {
+      for (var i = 0; i < coins.length; i++) {
+        if (coins[i].falling || coins[i].dead) continue;
+        for (var j = i + 1; j < coins.length; j++) {
+          if (coins[j].falling || coins[j].dead) continue;
+          if (Math.abs(coins[j].y - coins[i].y) > 22 && Math.abs(coins[j].x - coins[i].x) > 22) continue;
+          resolvePair(coins[i], coins[j]);
+        }
       }
     }
+    coins.forEach(function (coin) {
+      if (coin.falling || coin.dead) return;
+      var deep = false;
+      for (var k = 0; k < coins.length; k++) {
+        var other = coins[k];
+        if (other === coin || other.falling || other.dead) continue;
+        if (Math.hypot(other.x - coin.x, other.y - coin.y) < (other.r + coin.r) * 0.72) deep = true;
+      }
+      if (deep) coin.overlapT = (coin.overlapT || 0) + dt;
+      else coin.overlapT = 0;
+      if (coin.overlapT > 1.4) {
+        coin.x += (Math.random() - 0.5) * 6;
+        coin.y += 2;
+        coin.vx = (Math.random() - 0.5) * 12;
+        coin.vy = 8;
+        coin.overlapT = 0;
+      }
+    });
     coins = coins.filter(function (coin) { return !coin.dead; });
     if (auto && balance > 0 && coins.length < MAX_COINS - 2 && performance.now() > autoAt) {
       autoAt = performance.now() + 220;
@@ -513,8 +550,11 @@
     if (balance <= 0) return false;
     if (coins.length >= MAX_COINS) return false;
     addBalance(-1);
-    var clamped = Math.max(platform.x + 12, Math.min(platform.x + platform.w - 12, x));
-    coins.push(makeCoin(clamped, platform.y + 10, "normal"));
+    var clamped = Math.max(platform.x + 16, Math.min(platform.x + platform.w - 16, x));
+    var coin = makeCoin(clamped, platform.y + 18, "normal");
+    coin.vy = 8;
+    coins.push(coin);
+    requestStroke();
     return true;
   }
 
@@ -526,9 +566,10 @@
   function nudge() {
     coins.forEach(function (coin) {
       if (!coin.falling) {
-        coin.vx += (Math.random() - 0.5) * 180;
-        coin.vy += 70 + Math.random() * 90;
+        coin.vx += (Math.random() - 0.5) * 16;
+        coin.vy += (Math.random() - 0.35) * 10;
         coin.stuck = 0;
+        coin.overlapT = 0;
       }
     });
     var stage = root.querySelector(".pusher-stage");
@@ -600,7 +641,7 @@
     action("Nudge Machine", true, nudge);
     var hint = document.createElement("p");
     hint.className = "hint";
-    hint.textContent = "Tap the glass to drop a coin. Front lip scores, side gutters swallow. Coins cap at 9999 then reset.";
+    hint.textContent = "Tap the glass to drop a coin. Each drop gives one short shove. Coins pile up, and the front lip takes several pushes. Side gutters swallow. Coins cap at 9999 then reset.";
     trophyEl = document.createElement("div");
     trophyEl.className = "trophies";
     root.appendChild(hud);
@@ -632,6 +673,11 @@
       result = null;
       rain = [];
       auto = false;
+      clock = 0;
+      pusherExt = 0;
+      pusherDir = 0;
+      strokeQueue = 0;
+      nudgedThisStroke = false;
       loadSprites().then(function (data) {
         if (token !== life) return;
         sprites = data;

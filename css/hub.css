@@ -179,8 +179,8 @@ canvas, img, .pixel {
   border: 0;
   background: var(--peach);
   color: var(--brown);
-  min-height: 156px;
-  padding: 16px 8px 8px;
+  min-height: 128px;
+  padding: 14px 8px 8px;
   text-align: left;
   cursor: pointer;
   box-shadow:
@@ -304,7 +304,14 @@ canvas, img, .pixel {
 @media (max-width: 360px) {
   .top-title { font-size: 8px; }
   .greeting { font-size: 9px; }
-  .cartridge { min-height: 140px; }
+  .cartridge { min-height: 118px; }
+}
+
+@media (max-height: 700px) {
+  .room-frame { margin-top: 8px; }
+  .greeting { margin-top: 8px; }
+  .cartridge { min-height: 108px; }
+  .cart-grid { gap: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

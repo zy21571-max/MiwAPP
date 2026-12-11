@@ -19,11 +19,16 @@
 .gacha .search-row .px-btn { flex: 0 0 auto; }
 
 .gacha .btn-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 8px;
 }
 
-.gacha .btn-row .px-btn { flex: 1; }
+.gacha .btn-row .px-btn {
+  min-height: 48px;
+  width: 100%;
+  touch-action: manipulation;
+}
 
 .machine-wrap {
   background: var(--brown);

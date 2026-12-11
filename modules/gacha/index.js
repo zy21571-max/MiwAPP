@@ -593,22 +593,63 @@
     }
   }
 
+  function crankChoices() {
+    var list = filtered();
+    if (list.length || category === "favorites") return list;
+    var samples = samplePlaces();
+    if (category !== "all") {
+      var narrowed = samples.filter(function (place) { return place.category === category; });
+      if (narrowed.length) samples = narrowed;
+    }
+    if (price !== "any") {
+      var priced = samples.filter(function (place) { return place.price === price; });
+      if (priced.length) samples = priced;
+    }
+    return samples;
+  }
+
   function crank(pool) {
-    if (mapLoading) {
-      setStatus("Still sniffing the map · " + originLabel() + "...");
+    if (busy && phase !== "idle") {
+      setStatus("The crank is already turning.");
       return;
     }
-    var list = pool || filtered();
-    if (!list.length) {
-      setStatus(category === "favorites" ? "Pin a treat first, then spin the list." : "No bites match. Widen the stroll or pick All · " + originLabel() + ".");
-      return;
-    }
-    if (busy) return;
+    var list = pool || crankChoices();
     busy = true;
     phase = "shake";
     phaseUntil = performance.now() + 520;
-    crank.pick = list[Math.floor(Math.random() * list.length)];
+    crank.pick = list.length ? list[Math.floor(Math.random() * list.length)] : null;
     PPB.audio.play("crank", { channel: "module" });
+    if (!crank.pick) {
+      setStatus(category === "favorites" ? "Pin a treat first, then spin the list." : "No bites match. Widen the stroll or pick All · " + originLabel() + ".");
+    } else if (mapLoading) {
+      setStatus("Spinning a nearby bite while the map finishes sniffing.");
+    }
+  }
+
+  function bindReliableTap(el, fn) {
+    var start = null;
+    var lastFire = 0;
+    function go() {
+      var now = performance.now();
+      if (now - lastFire < 280) return;
+      lastFire = now;
+      fn();
+    }
+    el.addEventListener("pointerdown", function (event) {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      try { el.setPointerCapture(event.pointerId); } catch (err) {}
+    });
+    el.addEventListener("pointerup", function (event) {
+      if (!start || event.pointerId !== start.id) return;
+      var dx = event.clientX - start.x;
+      var dy = event.clientY - start.y;
+      start = null;
+      if (dx * dx + dy * dy > 24 * 24) return;
+      go();
+    });
+    el.addEventListener("pointercancel", function () { start = null; });
+    el.addEventListener("click", function () { go(); });
   }
 
   function frame(now) {
@@ -653,9 +694,17 @@
       phase = "pop";
       phaseUntil = now + 900;
       PPB.audio.play("pop", { channel: "module" });
-      PPB.audio.play("win", { channel: "module" });
-      spawnConfetti();
-      showCard(crank.pick);
+      if (crank.pick) {
+        PPB.audio.play("win", { channel: "module" });
+        spawnConfetti();
+        showCard(crank.pick);
+      } else if (resultEl) {
+        resultEl.innerHTML = "";
+        var empty = document.createElement("p");
+        empty.className = "hint";
+        empty.textContent = category === "favorites" ? "Pin a treat first, then spin the list." : "No bites match that filter. Try All.";
+        resultEl.appendChild(empty);
+      }
     }
     if (phase === "pop" && now > phaseUntil) {
       phase = "idle";
@@ -860,13 +909,13 @@
     surprise.className = "px-btn pink";
     surprise.setAttribute("data-quiet", "");
     surprise.textContent = "Surprise Me";
-    surprise.addEventListener("click", function () { crank(); });
+    bindReliableTap(surprise, function () { crank(); });
     var turn = document.createElement("button");
     turn.type = "button";
     turn.className = "px-btn";
     turn.setAttribute("data-quiet", "");
     turn.textContent = "Turn the crank";
-    turn.addEventListener("click", function () { crank(); });
+    bindReliableTap(turn, function () { crank(); });
     var refresh = document.createElement("button");
     refresh.type = "button";
     refresh.className = "px-btn peach";
