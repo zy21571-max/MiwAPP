@@ -9,6 +9,7 @@
   var sprites = null;
   var canvas = null;
   var statusEl = null;
+  var feedNote = null;
   var root = null;
   var saveTimer = 0;
   var state = null;
@@ -22,6 +23,7 @@
   var ripples = [];
   var last = 0;
   var handlers = [];
+  var windowHandlers = [];
 
   var BREEDS = [
     ["calico", "Calico"],
@@ -148,7 +150,7 @@
   function catSprite(cat, now) {
     var frame = "idle";
     if (cat.mode === "nap") frame = "sleep";
-    else if (cat.mode === "eat" || cat.eatT > 0) frame = Math.floor(now / 120) % 2 ? "walk" : "idle";
+    else if (cat.mode === "eat" || cat.eatT > 0) frame = Math.floor(now / 90) % 2 ? "blink" : "idle";
     else if (cat.mode === "groom" || cat.mode === "pet") frame = Math.floor(now / 180) % 2 ? "blink" : "idle";
     else if (cat.mode === "wander" || cat.mode === "chase" || cat.mode === "pounce") {
       frame = Math.floor(now / 140) % 2 ? "walk" : "idle";
@@ -200,7 +202,7 @@
       cat.modeT -= dt;
       if (cat.hyper > 0) cat.hyper -= dt;
       if (cat.eatT > 0) cat.eatT -= dt;
-      var chasing = pointer && (tool === "laser" || tool === "feather");
+      var chasing = pointer && (tool === "laser" || tool === "feather") && !nearestTreat(cat);
       if (chasing) {
         cat.mode = "chase";
         var speed = tool === "feather" ? 52 : 88;
@@ -406,12 +408,18 @@
       var grid = catSprite(cat, now);
       var scale = grid.length > 16 ? 1 : 2;
       var map = CAT_STYLE_MAPS[cat.style || state.catStyle] || styleMap;
-      PPB.drawSprite(ctx, grid, cat.x, cat.y, { scale: scale, flip: cat.dir < 0, map: map || undefined });
-      // Eating crumb sparks
-      if (cat.eatT > 0) {
+      var eating = cat.mode === "eat" || cat.eatT > 0;
+      var bob = eating ? Math.sin(now / 70) * 2 : 0;
+      PPB.drawSprite(ctx, grid, cat.x, cat.y + bob, { scale: scale, flip: cat.dir < 0, map: map || undefined });
+      if (eating) {
+        var open = Math.floor(now / 90) % 2 === 0;
+        ctx.fillStyle = PPB.palette.pink;
+        ctx.fillRect(cat.x + (cat.dir < 0 ? 4 : 14), cat.y + 16 + bob, open ? 6 : 3, open ? 3 : 1);
         ctx.fillStyle = PPB.palette.gold;
-        ctx.fillRect(cat.x + 14, cat.y + 8 + Math.sin(now / 50) * 2, 2, 2);
-        ctx.fillRect(cat.x + 18, cat.y + 10, 2, 2);
+        ctx.fillRect(cat.x + 16, cat.y + 6 + Math.sin(now / 50) * 2, 2, 2);
+        ctx.fillRect(cat.x + 20, cat.y + 12, 2, 2);
+        ctx.fillStyle = PPB.palette.coral;
+        ctx.fillRect(cat.x + 8, cat.y + 4, 2, 2);
       }
     });
     if (state.props.box) PPB.drawSprite(ctx, sprites.props.box.a, 8, 168, { scale: 2 });
@@ -489,10 +497,15 @@
     state.fish.forEach(function (fish) {
       var grid = fishSprite(fish, now);
       var map = FISH_STYLE_MAPS[fish.style || state.fishStyle] || fishMap;
-      PPB.drawSprite(ctx, grid, fish.x, fish.y, { scale: 2, flip: fish.dir < 0, map: map || undefined });
+      var bob = fish.eatT > 0 ? Math.sin(now / 60) * 2 : 0;
+      PPB.drawSprite(ctx, grid, fish.x, fish.y + bob, { scale: 2, flip: fish.dir < 0, map: map || undefined });
       if (fish.eatT > 0) {
+        var open = Math.floor(now / 80) % 2 === 0;
+        ctx.fillStyle = PPB.palette.pink;
+        ctx.fillRect(fish.x + (fish.dir < 0 ? 2 : 16), fish.y + 8 + bob, open ? 6 : 3, open ? 3 : 1);
         ctx.fillStyle = PPB.palette.gold;
-        ctx.fillRect(fish.x + 10, fish.y + 4 + Math.sin(now / 40) * 2, 2, 2);
+        ctx.fillRect(fish.x + 10, fish.y + 2 + Math.sin(now / 40) * 2, 2, 2);
+        ctx.fillRect(fish.x + 18, fish.y + 10, 2, 2);
       }
     });
     flakes.forEach(function (bit) {
@@ -568,25 +581,47 @@
     setStatus("Soft purrs. Nice work.");
   }
 
+  function noteFeed(text) {
+    setStatus(text);
+    if (feedNote) feedNote.textContent = text;
+  }
+
   function dropTreat(type) {
+    pointer = null;
     if (!state.cats.length) {
-      setStatus("Spawn a cat before snack time.");
+      noteFeed("No cat here yet. Summon one first.");
       return;
     }
-    treats.push({ type: type, x: 30 + Math.random() * 110, y: 160 });
-    setStatus(type === "salmon" ? "Salmon on the rug." : type === "churu" ? "Churu tube down." : "Catnip sprinkled.");
+    var treat = { type: type, x: 36 + Math.random() * 100, y: 158 };
+    treats.push(treat);
+    var nearest = null;
+    var best = 1e9;
+    state.cats.forEach(function (cat) {
+      var dist = Math.hypot(treat.x - cat.x, treat.y - cat.y);
+      if (dist < best) { best = dist; nearest = cat; }
+    });
+    if (nearest) {
+      nearest.mode = "eat";
+      nearest.modeT = 1.4;
+      nearest.eatT = 0.35;
+    }
+    noteFeed(type === "salmon" ? "Salmon on the rug. Nom nom." : type === "churu" ? "Churu tube down. Nom nom." : "Catnip sprinkled. Nom nom.");
+    PPB.audio.play("boop", { channel: "module" });
     queueSave();
   }
 
   function feedFish() {
     if (!state.fish.length) {
-      setStatus("Add a fish before feeding.");
+      noteFeed("No fish in the tank yet. Add one first.");
       return;
     }
     for (var i = 0; i < 4; i++) {
       flakes.push({ x: 30 + Math.random() * 120, y: 40 + Math.random() * 20 });
     }
-    setStatus("Flakes in the water.");
+    state.fish.forEach(function (fish) {
+      fish.eatT = Math.max(fish.eatT || 0, 0.85);
+    });
+    noteFeed("Flakes in the water. Nibble nibble.");
     PPB.audio.play("boop", { channel: "module" });
   }
 
@@ -651,6 +686,41 @@
     queueSave();
     setStatus("Tank cleared. Quiet water.");
     rebuildDrawer();
+  }
+
+  function bindReliableTap(el, fn) {
+    var start = null;
+    var lastFire = 0;
+    function go() {
+      var now = performance.now();
+      if (now - lastFire < 280) return;
+      lastFire = now;
+      fn();
+    }
+    el.addEventListener("pointerdown", function (event) {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      start = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      try { el.setPointerCapture(event.pointerId); } catch (err) {}
+    });
+    el.addEventListener("pointerup", function (event) {
+      if (!start || event.pointerId !== start.id) return;
+      var dx = event.clientX - start.x;
+      var dy = event.clientY - start.y;
+      start = null;
+      if (dx * dx + dy * dy > 24 * 24) return;
+      go();
+    });
+    el.addEventListener("pointercancel", function () { start = null; });
+    el.addEventListener("click", function () { go(); });
+  }
+
+  function feedButton(label, fn) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "px-btn feed-btn";
+    btn.textContent = label;
+    bindReliableTap(btn, fn);
+    return btn;
   }
 
   function iconBtn(drawFn, label, on, pressed) {
@@ -750,7 +820,17 @@
   function rebuildDrawer() {
     var box = root.querySelector(".drawer");
     box.innerHTML = "";
+    var feeds = document.createElement("div");
+    feeds.className = "feed-row";
+    feedNote = document.createElement("p");
+    feedNote.className = "feed-note";
     if (state.scene === "cats") {
+      feeds.appendChild(feedButton("Salmon", function () { dropTreat("salmon"); }));
+      feeds.appendChild(feedButton("Churu", function () { dropTreat("churu"); }));
+      feeds.appendChild(feedButton("Catnip", function () { dropTreat("catnip"); }));
+      feedNote.textContent = state.cats.length ? "Tap a treat. They will scamper over and eat." : "No cat here yet. Summon one first.";
+      box.appendChild(feeds);
+      box.appendChild(feedNote);
       var tools = document.createElement("div");
       tools.className = "chip-row";
       [
@@ -764,9 +844,6 @@
           rebuildDrawer();
         }, tool === item[0]));
       });
-      tools.appendChild(iconBtn(drawIconSalmon, "Drop salmon", function () { dropTreat("salmon"); }, false));
-      tools.appendChild(iconBtn(drawIconChuru, "Drop churu", function () { dropTreat("churu"); }, false));
-      tools.appendChild(iconBtn(drawIconCatnip, "Drop catnip", function () { dropTreat("catnip"); }, false));
       tools.appendChild(iconBtn(drawIconClear, "Clear all cats", clearCats, false));
       box.appendChild(tools);
 
@@ -813,6 +890,11 @@
       });
       box.appendChild(styles);
     } else {
+      feeds.classList.add("one");
+      feeds.appendChild(feedButton("Feed fish", feedFish));
+      feedNote.textContent = state.fish.length ? "Tap Feed fish. They nibble the flakes." : "No fish in the tank yet. Add one first.";
+      box.appendChild(feeds);
+      box.appendChild(feedNote);
       var lights = document.createElement("div");
       lights.className = "chip-row";
       [["day", "Daylight"], ["neon", "Neon night"], ["sunset", "Sunset glow"]].forEach(function (item) {
@@ -838,7 +920,6 @@
         queueSave();
         rebuildDrawer();
       }, state.props.chest));
-      lights.appendChild(iconBtn(drawIconFeed, "Feed fish", feedFish, false));
       lights.appendChild(iconBtn(drawIconClear, "Clear all fish", clearFish, false));
       box.appendChild(lights);
 
@@ -963,9 +1044,17 @@
     canvas.addEventListener("pointermove", move);
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("pointercancel", up);
+    canvas.addEventListener("lostpointercapture", up);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
     handlers = [
       ["pointerdown", down],
       ["pointermove", move],
+      ["pointerup", up],
+      ["pointercancel", up],
+      ["lostpointercapture", up]
+    ];
+    windowHandlers = [
       ["pointerup", up],
       ["pointercancel", up]
     ];
@@ -1000,7 +1089,9 @@
       if (canvas) {
         handlers.forEach(function (pair) { canvas.removeEventListener(pair[0], pair[1]); });
       }
+      windowHandlers.forEach(function (pair) { window.removeEventListener(pair[0], pair[1]); });
       handlers = [];
+      windowHandlers = [];
       PPB.audio.stopPurr();
       PPB.audio.stopModule();
       pointer = null;

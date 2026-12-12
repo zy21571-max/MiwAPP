@@ -1,4 +1,4 @@
-var CACHE = "ppb-v3";
+var CACHE = "ppb-v4";
 var ASSETS = [
   "./",
   "./index.html",
@@ -28,7 +28,11 @@ var ASSETS = [
   "./modules/pusher/sprite-data.js",
   "./modules/ledger/index.js",
   "./modules/ledger/style.css",
-  "./modules/ledger/sprite-data.js"
+  "./modules/ledger/sprite-data.js",
+  "./modules/frog/index.js",
+  "./modules/frog/style.css",
+  "./modules/antistress/index.js",
+  "./modules/antistress/style.css"
 ];
 
 self.addEventListener("install", function (event) {

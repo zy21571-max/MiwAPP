@@ -12,6 +12,8 @@ Each module lives in its own folder:
 - `modules/sanctuary/`
 - `modules/pusher/`
 - `modules/ledger/`
+- `modules/frog/`
+- `modules/antistress/`
 
 The hub loads `./modules/<id>/index.js` and `./modules/<id>/style.css`. `index.js` is a classic script (not `type="module"`). It must assign one global:
 
@@ -25,7 +27,7 @@ window.PPBModules.gacha = {
 };
 ```
 
-Use the id that matches the folder: `gacha`, `sanctuary`, `pusher`, or `ledger`.
+Use the id that matches the folder: `gacha`, `sanctuary`, `pusher`, `ledger`, `frog`, or `antistress`.
 
 `mount(container)` receives an empty scroll area under the top bar. Build the module UI inside that element. `unmount()` must stop every `requestAnimationFrame` loop, clear timers, abort fetches you still care about, and stop module audio. The hub calls `unmount()` when the player taps `< Home` and when the page is hidden. If they come back to a hidden module, the hub calls `mount` again, so keep anything precious in `localStorage`.
 
